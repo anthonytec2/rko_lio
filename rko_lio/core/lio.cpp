@@ -285,13 +285,33 @@ void LIO::initialize(const Nsec lidar_time) {
             << ", gyro bias: " << imu_bias.gyroscope.transpose() << "\n";
 }
 
-Vector3dVector LIO::bootstrap_first_scan(const Vector3dVector& scan, const Nsec current_lidar_time) {
+Vector3dVector LIO::bootstrap_first_scan(const Vector3dVector& scan,
+                                         const TimestampVector& timestamps,
+                                         const Nsec current_lidar_time) {
   lidar_state.time = current_lidar_time;
+  // moving start: seed the constant-velocity prior (and the IMU propagation) instead of assuming rest
+  lidar_state.velocity = config.initial_velocity;
   imu_state = lidar_state;
-  // No deskewing on the first frame; expose the raw scan as the "deskewed" full-resolution scan
-  // so ROS wrappers can publish it consistently.
-  last_deskewed_scan = scan;
-  auto preproc = preprocess_scan(scan, config);
+  const bool moving_start = config.initial_velocity.norm() > 0.0;
+  if (moving_start) {
+    std::cout << "[INFO] Odometry starts with initial velocity (base frame) " << config.initial_velocity.transpose()
+              << " m/s.\n";
+  }
+  // The first frame is only deskewed for a declared moving start (constant twist: the initial velocity and the
+  // latest gyro sample); otherwise the raw scan is exposed as the "deskewed" full-resolution scan as before.
+  if (moving_start && config.deskew) {
+    const Eigen::Vector3d ang_vel = _last_real_base_imu_ang_vel - imu_bias.gyroscope;
+    last_deskewed_scan = deskew_scan(scan, timestamps, current_lidar_time, [&](const Nsec time) -> Sophus::SE3d {
+      const double dt = to_seconds(time - current_lidar_time);
+      Eigen::Vector6d tau;
+      tau.head<3>() = config.initial_velocity * dt;
+      tau.tail<3>() = ang_vel * dt;
+      return Sophus::SE3d::exp(tau);
+    });
+  } else {
+    last_deskewed_scan = scan;
+  }
+  auto preproc = preprocess_scan(last_deskewed_scan, config);
   if (!config.initialization_phase) {
     map.update(config.double_downsample ? preproc.map_frame : preproc.keypoints, lidar_state.pose);
     poses_with_timestamps.emplace_back(lidar_state.time, lidar_state.pose);
@@ -424,7 +444,7 @@ Vector3dVector LIO::register_scan(const Vector3dVector& scan, const TimestampVec
   const Nsec current_lidar_time = *std::max_element(timestamps.cbegin(), timestamps.cend());
 
   if (lidar_state.time < EPSILON_TIME) {
-    return bootstrap_first_scan(scan, current_lidar_time);
+    return bootstrap_first_scan(scan, timestamps, current_lidar_time);
   }
 
   if (std::chrono::abs(current_lidar_time - lidar_state.time) > std::chrono::seconds(1)) {

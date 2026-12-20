@@ -81,6 +81,31 @@ public:
   }
 
   void run() {
+    // gt_pilot: do not start reading the bag before the recorder has subscribed to every output topic. The publishers
+    // are keep_last/volatile, so anything published before the subscription exists is lost (seen: the first 5 scans
+    // of a bag missing from the recorded odometry when the machine is loaded -> frame indices shift downstream).
+    {
+      const double wait_s = node->declare_parameter<double>("wait_for_subscribers_s", 120.0);
+      const auto t_wait = std::chrono::steady_clock::now();
+      auto ready = [this]() {
+        bool ok = odom_publisher && odom_publisher->get_subscription_count() > 0;
+        if (frame_publisher) ok = ok && frame_publisher->get_subscription_count() > 0;
+        if (odom_at_imu_rate_publisher) ok = ok && odom_at_imu_rate_publisher->get_subscription_count() > 0;
+        return ok;
+      };
+      while (rclcpp::ok() && !ready() &&
+             std::chrono::duration<double>(std::chrono::steady_clock::now() - t_wait).count() < wait_s) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      }
+      if (ready()) {
+        RCLCPP_INFO_STREAM(node->get_logger(), "Output subscribers ready after "
+                                                   << std::chrono::duration<double>(std::chrono::steady_clock::now() - t_wait).count()
+                                                   << " s; starting bag playback.");
+      } else {
+        RCLCPP_WARN_STREAM(node->get_logger(), "Output subscribers NOT ready after " << wait_s << " s; starting anyway.");
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
     while (rclcpp::ok() && !bag->finished()) {
       {
         if (lidar_buffer.size() >= 0.9 * max_lidar_buffer_size) {

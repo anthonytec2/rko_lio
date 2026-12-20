@@ -76,6 +76,16 @@ public:
 
     /** Minimum weight for orientation regularization. */
     double min_beta = 200;
+
+    /**
+     * Linear velocity of the base frame at the first LiDAR scan, expressed in the base frame (m/s).
+     * The odometry otherwise starts with zero velocity, which is only valid for a start from rest: when the
+     * platform is already moving, the first registrations start a full inter-scan displacement away from the
+     * solution (far outside max_correspondence_distance), ICP settles on "not moving" and the local map is
+     * corrupted. Provide it from an external speed source (wheel odometry / CAN / GNSS Doppler) for moving starts.
+     * When non-zero (and deskew is on) the first scan is deskewed with this velocity before it seeds the map.
+     */
+    Eigen::Vector3d initial_velocity = Eigen::Vector3d::Zero();
   };
 
   /** Configuration parameters. */
@@ -156,7 +166,9 @@ private:
   void initialize(const Nsec lidar_time);
 
   /** First-scan path: stamps state, optionally seeds the map, logs the pose. */
-  Vector3dVector bootstrap_first_scan(const Vector3dVector& scan, const Nsec current_lidar_time);
+  Vector3dVector bootstrap_first_scan(const Vector3dVector& scan,
+                                      const TimestampVector& timestamps,
+                                      const Nsec current_lidar_time);
 
   /** Average body acceleration and angular velocity over the IMU interval, with init-phase and no-IMU fallbacks. */
   std::pair<Eigen::Vector3d, Eigen::Vector3d> motion_priors_from_imu(const Nsec current_lidar_time);

@@ -203,6 +203,8 @@ configurable_parameters = [
         "type": "float",
         "description": "Scale parameter that decides the minimum amount of orientation regularisation applied during ICP registration.",
     },
+    # NOTE: `initial_velocity` ([vx, vy, vz], base frame, m/s at the first scan) is a list parameter and is
+    # therefore only read from the config file (config_file:=...), like the extrinsics.
     # lidar per-point timestamp processing parameters
     {
         "name": "lidar_timestamps.multiplier_to_seconds",

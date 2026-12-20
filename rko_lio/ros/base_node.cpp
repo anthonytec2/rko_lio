@@ -83,7 +83,7 @@ BaseNode::BaseNode(const std::string& node_name, const rclcpp::NodeOptions& opti
   tf_broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(*node);
 
   // publishing
-  const rclcpp::QoS publisher_qos((rclcpp::SystemDefaultsQoS().keep_last(1).durability_volatile()));
+  const rclcpp::QoS publisher_qos((rclcpp::SystemDefaultsQoS().keep_all().reliable().durability_volatile()));  // gt_pilot: was keep_last(1); keep_all -> rmw_zenoh blocks instead of dropping
   odom_publisher = node->create_publisher<nav_msgs::msg::Odometry>(odom_topic, publisher_qos);
 
   publish_lidar_acceleration = node->declare_parameter<bool>("publish_lidar_acceleration", publish_lidar_acceleration);
@@ -140,6 +140,13 @@ BaseNode::BaseNode(const std::string& node_name, const rclcpp::NodeOptions& opti
   lio_config.max_expected_jerk = node->declare_parameter<double>("max_expected_jerk", lio_config.max_expected_jerk);
   lio_config.double_downsample = node->declare_parameter<bool>("double_downsample", lio_config.double_downsample);
   lio_config.min_beta = node->declare_parameter<double>("min_beta", lio_config.min_beta);
+  // moving start: base-frame linear velocity (m/s) at the first lidar scan, [vx, vy, vz]
+  const std::vector<double> initial_velocity =
+      node->declare_parameter<std::vector<double>>("initial_velocity", std::vector<double>{0.0, 0.0, 0.0});
+  if (initial_velocity.size() != 3) {
+    throw std::runtime_error("Parameter 'initial_velocity' needs 3 values [vx, vy, vz] (base frame, m/s).");
+  }
+  lio_config.initial_velocity = Eigen::Vector3d(initial_velocity[0], initial_velocity[1], initial_velocity[2]);
   lio = std::make_unique<core::LIO>(lio_config);
 
   // Lidar per-point timestamp processing params, namespaced under lidar_timestamps.*

@@ -34,6 +34,8 @@ initialization_phase: false
 double_downsample: true
 max_expected_jerk: 3.0
 min_beta: 200.0
+# moving start (odometry starts while the platform is already driving):
+# initial_velocity: [0.0, 0.0, 0.0]   # base-frame velocity (m/s) at the first lidar scan, e.g. [CAN speed, 0, 0]
 # Lidar per-point timestamp processing - set when the heuristic fails.
 # lidar_timestamps.multiplier_to_seconds: 0.0   # 0.0 = autodetect; e.g. 1e-6 for microseconds
 # lidar_timestamps.force_absolute: false
